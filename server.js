@@ -42,11 +42,16 @@ db.serialize(() => {
         purchase_price REAL DEFAULT 0,
         sold_date TEXT DEFAULT '',
         sale_price REAL DEFAULT 0,
+        kim_imei TEXT DEFAULT '',
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )`);
 
     // Migration: Rename 'koreyskiy' to 'koreskiy' if it exists to match user spelling
     db.run("UPDATE items SET tab = 'koreskiy' WHERE tab = 'koreyskiy'");
+    // Migration: Add kim_imei column if it doesn't exist
+    db.run("ALTER TABLE items ADD COLUMN kim_imei TEXT DEFAULT ''", (err) => {
+        if (err && !err.message.includes('duplicate column')) console.error('kim_imei migration:', err.message);
+    });
 });
 
 // --- AUTHENTICATION MIDDLEWARE ---
@@ -161,7 +166,7 @@ app.post('/api/items', authenticateToken, (req, res) => {
 // 4. Update Row
 app.put('/api/items/:id', authenticateToken, (req, res) => {
     const { id } = req.params;
-    const { fio, sana, model, imei, gb, purchase_price, sold_date, sale_price } = req.body;
+    const { fio, sana, model, imei, gb, purchase_price, sold_date, sale_price, kim_imei } = req.body;
 
     const sql = `UPDATE items SET 
         fio = COALESCE(?, fio),
@@ -171,10 +176,11 @@ app.put('/api/items/:id', authenticateToken, (req, res) => {
         gb = COALESCE(?, gb),
         purchase_price = COALESCE(?, purchase_price),
         sold_date = COALESCE(?, sold_date),
-        sale_price = COALESCE(?, sale_price)
+        sale_price = COALESCE(?, sale_price),
+        kim_imei = COALESCE(?, kim_imei)
         WHERE id = ?`;
 
-    db.run(sql, [fio, sana, model, imei, gb, purchase_price, sold_date, sale_price, id], function (err) {
+    db.run(sql, [fio, sana, model, imei, gb, purchase_price, sold_date, sale_price, kim_imei, id], function (err) {
         if (err) return res.status(500).json({ error: err.message });
         db.get("SELECT * FROM items WHERE id = ?", [id], (err, row) => {
             res.json(row);
@@ -193,7 +199,7 @@ app.post('/api/items/bulk-update', authenticateToken, (req, res) => {
         db.run("BEGIN TRANSACTION");
         const stmt = db.prepare(`UPDATE items SET 
             fio = ?, sana = ?, model = ?, imei = ?, gb = ?, 
-            purchase_price = ?, sold_date = ?, sale_price = ? 
+            purchase_price = ?, sold_date = ?, sale_price = ?, kim_imei = ?
             WHERE id = ?`);
 
         let errorOccurred = false;
@@ -207,6 +213,7 @@ app.post('/api/items/bulk-update', authenticateToken, (req, res) => {
                 item.purchase_price || 0,
                 item.sold_date || '',
                 item.sale_price || 0,
+                item.kim_imei || '',
                 item.id
             ], (err) => {
                 if (err) errorOccurred = true;
