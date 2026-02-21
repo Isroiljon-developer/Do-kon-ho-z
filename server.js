@@ -40,6 +40,9 @@ db.serialize(() => {
         sale_price REAL DEFAULT 0,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )`);
+
+    // Migration: Rename 'koreyskiy' to 'koreskiy' if it exists to match user spelling
+    db.run("UPDATE items SET tab = 'koreskiy' WHERE tab = 'koreyskiy'");
 });
 
 // --- AUTHENTICATION MIDDLEWARE ---
@@ -171,6 +174,50 @@ app.put('/api/items/:id', authenticateToken, (req, res) => {
         if (err) return res.status(500).json({ error: err.message });
         db.get("SELECT * FROM items WHERE id = ?", [id], (err, row) => {
             res.json(row);
+        });
+    });
+});
+
+// 4.1 Bulk Update Rows
+app.post('/api/items/bulk-update', authenticateToken, (req, res) => {
+    const { items } = req.body;
+    if (!items || !Array.isArray(items)) {
+        return res.status(400).json({ error: 'Items array is required' });
+    }
+
+    db.serialize(() => {
+        db.run("BEGIN TRANSACTION");
+        const stmt = db.prepare(`UPDATE items SET 
+            fio = ?, sana = ?, model = ?, imei = ?, gb = ?, 
+            purchase_price = ?, sold_date = ?, sale_price = ? 
+            WHERE id = ?`);
+
+        let errorOccurred = false;
+        items.forEach(item => {
+            stmt.run([
+                item.fio || '',
+                item.sana || '',
+                item.model || '',
+                item.imei || '',
+                item.gb || '',
+                item.purchase_price || 0,
+                item.sold_date || '',
+                item.sale_price || 0,
+                item.id
+            ], (err) => {
+                if (err) errorOccurred = true;
+            });
+        });
+
+        stmt.finalize((err) => {
+            if (err || errorOccurred) {
+                db.run("ROLLBACK");
+                return res.status(500).json({ error: 'Bulk update failed' });
+            }
+            db.run("COMMIT", (err) => {
+                if (err) return res.status(500).json({ error: 'Transaction commit failed' });
+                res.json({ message: 'Saved successfully', count: items.length });
+            });
         });
     });
 });
